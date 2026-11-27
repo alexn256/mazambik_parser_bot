@@ -17,6 +17,7 @@ from config import (
     POE_POLL_INTERVAL,
     POE_QUIET_INTERVAL,
     POE_SOURCE_ENABLED,
+    PUBLIC_STATUS_FILE_PATH,
     QUEUE_LABELS,
     QUEUES_FILE_PATH,
     STATE_FILE_PATH,
@@ -42,6 +43,7 @@ from grid_image import render_png
 from cards_image import render_png as render_cards_png
 from sender import BROADCAST_DELAY, broadcast, send_message, send_photo
 from history import load_history, record_day, save_history
+from public_status import write_public_status
 from state import build_state, is_new_day, load_state, save_state
 from stats import compute_stats, format_duration
 from subscribers import (
@@ -662,6 +664,7 @@ def _refresh_unchanged_day(state: dict, parsed: dict) -> None:
         entry["periods"] = periods_val
 
     save_state(state, STATE_FILE_PATH)
+    write_public_status(state, PUBLIC_STATUS_FILE_PATH)
     logger.info("%s refreshed: %s (ranges unchanged)", parsed["date"],
                 ", ".join(filter(None, [
                     f"stamp -> {updated_at}" if stamp_moved else None,
@@ -678,6 +681,7 @@ def _persist(state: dict, parsed: dict) -> None:
 
     new_state = build_state(state, parsed)
     save_state(new_state, STATE_FILE_PATH)
+    write_public_status(new_state, PUBLIC_STATUS_FILE_PATH)
     logger.info("State saved (update #%d for %s)", new_state[parsed_date]["update_count"], parsed_date)
 
     try:

@@ -2,6 +2,7 @@
 state.json
 subscribers.json
 history.json
+public/status.json
 *.session
 __pycache__/
 *.pyc

@@ -29,6 +29,10 @@ STATE_FILE_PATH = os.getenv("STATE_FILE_PATH", "./state.json")
 SUBSCRIBERS_FILE_PATH = os.getenv("SUBSCRIBERS_FILE_PATH", "./subscribers.json")
 HISTORY_FILE_PATH = os.getenv("HISTORY_FILE_PATH", "./history.json")
 QUEUES_FILE_PATH = os.getenv("QUEUES_FILE_PATH", "./krem_queues.json")
+# Public live-status adapter for the map site (kremen-svitlo-map) — kept in
+# its own directory so only this one file ever needs to be web-exposed,
+# never state.json/subscribers.json/history.json alongside it.
+PUBLIC_STATUS_FILE_PATH = os.getenv("PUBLIC_STATUS_FILE_PATH", "./public/status.json")
 
 # Queue labels in grid order: row 1 then row 2, left to right
 QUEUE_LABELS = [

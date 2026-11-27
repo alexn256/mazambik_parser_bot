@@ -180,6 +180,7 @@ Copy `.env.example` to `.env`. Beyond the Telegram credentials:
 | `POE_QUIET_INTERVAL` | `1800` | Seconds between polls while nothing is planned |
 | `POE_PROXY` | — | Proxy for provider requests only; needed where the provider blocks the host |
 | `TELEGRAM_SOURCE_ENABLED` | `1` | Keep the screenshot-OCR fallback running |
+| `PUBLIC_STATUS_FILE_PATH` | `./public/status.json` | Live-status adapter for the map site ([kremen-svitlo-map](https://github.com/alexn256/kremen-svitlo-map)), rewritten on every state save. Point a webserver at this file's directory only — never at the state/subscribers/history files alongside it. |
 
 The Dockerfile installs everything the bot needs. Running it outside Docker also needs **fonts-liberation** (the schedule picture is set in Liberation Sans) and **tesseract-ocr-ukr** for the screenshot fallback; without the fonts the bot still works, it just sends schedules as text.
 
