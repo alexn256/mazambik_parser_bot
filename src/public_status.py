@@ -58,6 +58,9 @@ def write_public_status(state: dict, path: str) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False)
+        # mkstemp creates the file 0600; this one is meant for a webserver to
+        # serve to the public, so it needs to be world-readable.
+        os.chmod(tmp_path, 0o644)
         os.replace(tmp_path, path)
     except Exception:
         if os.path.exists(tmp_path):

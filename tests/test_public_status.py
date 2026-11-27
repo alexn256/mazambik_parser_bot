@@ -75,3 +75,9 @@ class TestWritePublicStatus:
         state = {"27.11.2026": _day(now={"on": [], "off": [], "switching": []})}
         write_public_status(state, str(path))
         assert list(tmp_path.iterdir()) == [path]
+
+    def test_file_is_world_readable(self, tmp_path):
+        path = tmp_path / "status.json"
+        state = {"27.11.2026": _day(now={"on": [], "off": [], "switching": []})}
+        write_public_status(state, str(path))
+        assert path.stat().st_mode & 0o777 == 0o644
