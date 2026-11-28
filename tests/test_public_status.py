@@ -27,6 +27,19 @@ class TestBuildPublicStatus:
         payload = build_public_status(state)
         assert payload["updated_at"] == "new"
 
+    def test_picks_the_latest_day_when_both_still_carry_a_now(self):
+        # Right after a day rolls over, the provider stops sending updates for
+        # the old date, so its `now` is never cleared — only overwritten once
+        # that date is pruned from state. Inserted first (older date first in
+        # the dict), it must still lose to the newer day's live `now`.
+        state = {
+            "27.11.2026": _day(now={"on": [], "off": ["1.1"], "switching": []}, updated_at="stale"),
+            "28.11.2026": _day(now={"on": ["1.1"], "off": [], "switching": []}, updated_at="fresh"),
+        }
+        payload = build_public_status(state)
+        assert payload["updated_at"] == "fresh"
+        assert payload["queues"]["1.1"] == "on"
+
     def test_maps_on_off_switching_to_queues(self):
         now = {"on": ["1.1", "2.1"], "off": ["1.2"], "switching": ["3.2"]}
         state = {"27.11.2026": _day(now=now)}

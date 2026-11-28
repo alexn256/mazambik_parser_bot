@@ -7,17 +7,34 @@ need to agree on this one file's shape.
 import json
 import os
 import tempfile
+from datetime import datetime
+
+
+def _date_sort_key(date_str: str) -> datetime:
+    """Parse DD.MM.YYYY to datetime for sorting — same format and fallback
+    as `state._date_sort_key`, duplicated here to keep this adapter
+    self-contained."""
+    try:
+        return datetime.strptime(date_str, "%d.%m.%Y")
+    except ValueError:
+        return datetime.min
 
 
 def _pick_live_day(state: dict) -> dict | None:
-    """The one date entry (of the at most 2 kept) whose `now` box is
-    present — that is the site's own signal for "this is the day covering
-    the actual current moment" (see `state.py` / `poe_source.py`:
-    _parse_now_info is only ever attached to that day's block)."""
-    for entry in state.values():
-        if entry.get("now") is not None:
-            return entry
-    return None
+    """The entry whose `now` box is present — that is the site's own signal
+    for "this is a day covering the actual current moment" (see `state.py` /
+    `poe_source.py`: _parse_now_info is only ever attached to that day's
+    block). More than one kept date can carry a non-None `now` at once: once
+    a day stops being "today" the provider no longer sends updates for it,
+    so its last `now` is never cleared, only overwritten once that date is
+    pruned out of `state` (`build_state` keeps at most 2). Right after a day
+    rolls over, both the old and the new day's entries have a `now` — pick
+    the latest date, not whichever happens to come first in the dict."""
+    candidates = [(date, entry) for date, entry in state.items() if entry.get("now") is not None]
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: _date_sort_key(item[0]), reverse=True)
+    return candidates[0][1]
 
 
 def build_public_status(state: dict) -> dict | None:
