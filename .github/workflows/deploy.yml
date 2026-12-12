@@ -1,0 +1,29 @@
+name: Deploy to Oracle VM
+
+# The VM holds a real git clone of this repo (~/bot). The SSH key used here is
+# restricted on the server side to one forced command (~/deploy.sh,
+# see ~/.ssh/authorized_keys) regardless of what we ask it to run below — that
+# script does the actual `git reset --hard origin/main` + rebuild + restart.
+# So this job only has to open the connection; it has no other access on the
+# server even if the key ever leaked.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger deploy.sh on the Oracle VM
+        env:
+          SSH_KEY: ${{ secrets.ORACLE_DEPLOY_KEY }}
+          HOST: ${{ secrets.ORACLE_HOST }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          echo "$SSH_KEY" > deploy_key
+          chmod 600 deploy_key
+          ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          ssh -i deploy_key -o StrictHostKeyChecking=yes ubuntu@"$HOST" true
