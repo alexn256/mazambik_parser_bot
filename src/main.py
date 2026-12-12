@@ -794,6 +794,47 @@ async def poll_site() -> None:
         await asyncio.sleep(delay)
 
 
+async def force_check_day(chat_id: int, when: str) -> None:
+    """Admin-only: fetch poe.pl.ua right now instead of waiting for poll_site's
+    own interval, for one specific day ("today" or "tomorrow").
+
+    Runs through the same fetch -> diff -> broadcast -> save pipeline the
+    background poller uses, so a genuine change still reaches every
+    subscriber — this is a manual trigger for the fetch, not a private
+    preview for the admin alone.
+    """
+    target_date = (datetime.now(UKRAINE_TZ) if when == "today"
+                   else datetime.now(UKRAINE_TZ) + timedelta(days=1)).strftime("%d.%m.%Y")
+    label = "сьогодні" if when == "today" else "завтра"
+
+    try:
+        days = await fetch_days()
+    except PoeParseError:
+        logger.exception("Force-check (%s): poe.pl.ua markup no longer matches the parser", when)
+        await send_message(BOT_TOKEN, chat_id, "❌ Розмітка сайту змінилась, парсер зламався.")
+        return
+    except httpx.TransportError as e:
+        logger.warning("Force-check (%s): poe.pl.ua unreachable (%s)", when, type(e).__name__)
+        await send_message(BOT_TOKEN, chat_id, "❌ Сайт poe.pl.ua недоступний прямо зараз.")
+        return
+    except Exception:
+        logger.exception("Force-check (%s) failed", when)
+        await send_message(BOT_TOKEN, chat_id, "❌ Помилка під час перевірки сайту.")
+        return
+
+    day = next((d for d in days if d.get("date") == target_date), None)
+    if not day:
+        await send_message(BOT_TOKEN, chat_id,
+            f"ℹ️ На {label} ({target_date}) графік ще не опубліковано на сайті.")
+        return
+
+    changed = await process_parsed(day)
+    if changed:
+        await send_message(BOT_TOKEN, chat_id, f"✅ Графік на {label} оновився, підписники сповіщені.")
+    else:
+        await send_message(BOT_TOKEN, chat_id, f"ℹ️ На {label} без змін — графік вже актуальний.")
+
+
 def _queue_emoji(queue: str) -> str:
     return QUEUE_EMOJI.get(queue.split(".")[0], "⚡")
 
@@ -982,6 +1023,14 @@ async def send_start_message(client: httpx.AsyncClient, chat_id: int) -> None:
             ],
         ]
     }
+    if chat_id == USER_CHAT_ID:
+        # Admin-only: skip poll_site's own interval and ask the provider right
+        # now for one specific day. Hidden from everyone else's /start menu,
+        # and double-checked again in poll_commands() regardless.
+        keyboard["inline_keyboard"].append([
+            {"text": "⚡️ Перевірити зараз: сьогодні", "callback_data": "force_check_today"},
+            {"text": "⚡️ Перевірити зараз: завтра", "callback_data": "force_check_tomorrow"},
+        ])
     caption = (
         "Привіт! Цей бот надсилає графік відключень електроенергії.\n\n"
         "📋 Поточний графік — розклад на сьогодні\n"
@@ -993,6 +1042,11 @@ async def send_start_message(client: httpx.AsyncClient, chat_id: int) -> None:
         "📊 Статистика — години відключень за тиждень/місяць\n\n"
         "З побажаннями та зауваженнями звертайтесь до @M_AHTS."
     )
+    if chat_id == USER_CHAT_ID:
+        caption += (
+            "\n\n⚡️ Перевірити зараз — позачергово опитати сайт просто зараз, "
+            "не чекаючи звичайного інтервалу."
+        )
     image_path = os.path.join(PROJECT_ROOT, "assets", "bot_title.png")
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendPhoto"
     try:
@@ -1165,6 +1219,17 @@ async def poll_commands() -> None:
                         elif data == "show_status":
                             await answer_callback(client, cq["id"], "⚡ Перевіряю...")
                             await send_current_status(chat_id)
+
+                        elif data in ("force_check_today", "force_check_tomorrow"):
+                            # Hidden from the menu for anyone but the admin — but the
+                            # callback_data itself would still fire for whoever clicks
+                            # it (e.g. a forwarded message), so check again here.
+                            if chat_id != USER_CHAT_ID:
+                                await answer_callback(client, cq["id"], "")
+                                continue
+                            await answer_callback(client, cq["id"], "⚡ Перевіряю сайт просто зараз...")
+                            when = "today" if data == "force_check_today" else "tomorrow"
+                            await force_check_day(chat_id, when)
 
                         elif data == "show_stats":
                             await answer_callback(client, cq["id"], "")

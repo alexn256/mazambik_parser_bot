@@ -953,3 +953,125 @@ class TestSendStartMessage:
         # If these ever drift apart, pressing the button stops being
         # recognised as the same text poll_commands dispatches on
         assert main.MENU_KEYBOARD["keyboard"][0][0]["text"] == main.MENU_BUTTON_LABEL
+
+    def _sent_keyboard(self, client):
+        import json
+        _, kwargs = client.calls[0]
+        return json.loads(kwargs["data"]["reply_markup"])
+
+    def test_admin_gets_the_force_check_buttons(self, menu_calls):
+        client = self.FakeClient()
+        asyncio.run(main.send_start_message(client, main.USER_CHAT_ID))
+        last_row = self._sent_keyboard(client)["inline_keyboard"][-1]
+        assert [b["callback_data"] for b in last_row] == [
+            "force_check_today", "force_check_tomorrow",
+        ]
+
+    def test_other_chats_do_not_get_the_force_check_buttons(self, menu_calls):
+        client = self.FakeClient()
+        asyncio.run(main.send_start_message(client, main.USER_CHAT_ID + 1))
+        all_callbacks = [b["callback_data"]
+                        for row in self._sent_keyboard(client)["inline_keyboard"]
+                        for b in row]
+        assert "force_check_today" not in all_callbacks
+        assert "force_check_tomorrow" not in all_callbacks
+
+
+class TestForceCheckDay:
+    """Admin-only on-demand fetch, bypassing poll_site's own interval."""
+
+    @pytest.fixture
+    def sent(self, monkeypatch):
+        messages = []
+
+        async def fake_send_message(token, chat_id, text, reply_markup=None):
+            messages.append((chat_id, text))
+            return True
+
+        monkeypatch.setattr(main, "send_message", fake_send_message)
+        return messages
+
+    def test_a_real_change_notifies_the_admin_it_went_out(self, monkeypatch, sent):
+        today = datetime.now(main.UKRAINE_TZ).strftime("%d.%m.%Y")
+
+        async def fake_fetch_days():
+            return [{"date": today}]
+
+        async def fake_process_parsed(day):
+            return True
+
+        monkeypatch.setattr(main, "fetch_days", fake_fetch_days)
+        monkeypatch.setattr(main, "process_parsed", fake_process_parsed)
+
+        asyncio.run(main.force_check_day(main.USER_CHAT_ID, "today"))
+        assert len(sent) == 1
+        assert "оновився" in sent[0][1]
+
+    def test_no_change_tells_the_admin_it_was_already_current(self, monkeypatch, sent):
+        today = datetime.now(main.UKRAINE_TZ).strftime("%d.%m.%Y")
+
+        async def fake_fetch_days():
+            return [{"date": today}]
+
+        async def fake_process_parsed(day):
+            return False
+
+        monkeypatch.setattr(main, "fetch_days", fake_fetch_days)
+        monkeypatch.setattr(main, "process_parsed", fake_process_parsed)
+
+        asyncio.run(main.force_check_day(main.USER_CHAT_ID, "today"))
+        assert "без змін" in sent[0][1]
+
+    def test_tomorrow_not_yet_published_says_so_without_processing(self, monkeypatch, sent):
+        async def fake_fetch_days():
+            return []  # site has nothing for tomorrow yet
+
+        def fail_if_called(day):
+            raise AssertionError("process_parsed should not run for an unpublished day")
+
+        monkeypatch.setattr(main, "fetch_days", fake_fetch_days)
+        monkeypatch.setattr(main, "process_parsed", fail_if_called)
+
+        asyncio.run(main.force_check_day(main.USER_CHAT_ID, "tomorrow"))
+        assert "ще не опубліковано" in sent[0][1]
+
+    def test_picks_tomorrows_date_not_todays(self, monkeypatch, sent):
+        tomorrow = (datetime.now(main.UKRAINE_TZ) + main.timedelta(days=1)).strftime("%d.%m.%Y")
+        seen_dates = []
+
+        async def fake_fetch_days():
+            return [{"date": tomorrow}]
+
+        async def fake_process_parsed(day):
+            seen_dates.append(day["date"])
+            return True
+
+        monkeypatch.setattr(main, "fetch_days", fake_fetch_days)
+        monkeypatch.setattr(main, "process_parsed", fake_process_parsed)
+
+        asyncio.run(main.force_check_day(main.USER_CHAT_ID, "tomorrow"))
+        assert seen_dates == [tomorrow]
+
+    def test_a_broken_parser_reports_a_parse_error(self, monkeypatch, sent):
+        async def failing_fetch():
+            raise main.PoeParseError("layout changed")
+
+        monkeypatch.setattr(main, "fetch_days", failing_fetch)
+        asyncio.run(main.force_check_day(main.USER_CHAT_ID, "today"))
+        assert "розмітка" in sent[0][1].lower()
+
+    def test_an_unreachable_site_reports_unreachable(self, monkeypatch, sent):
+        async def failing_fetch():
+            raise httpx.ConnectTimeout("timed out")
+
+        monkeypatch.setattr(main, "fetch_days", failing_fetch)
+        asyncio.run(main.force_check_day(main.USER_CHAT_ID, "today"))
+        assert "недоступний" in sent[0][1]
+
+    def test_an_unexpected_error_still_gets_a_reply_not_a_crash(self, monkeypatch, sent):
+        async def failing_fetch():
+            raise ValueError("something new")
+
+        monkeypatch.setattr(main, "fetch_days", failing_fetch)
+        asyncio.run(main.force_check_day(main.USER_CHAT_ID, "today"))
+        assert len(sent) == 1
