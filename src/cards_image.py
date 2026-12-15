@@ -160,13 +160,13 @@ def render(schedule: dict, date: str) -> Image.Image:
     col_x = (MARGIN, MARGIN + col_w + COL_GAP)
 
     labels_by_row = [(f"{q}.1", f"{q}.2") for q in range(1, 7)]
-    # One fixed height for every card, set by the day's busiest queue — a
-    # quiet queue's card must not shrink to fit its own shorter list.
-    max_lines = max((len(schedule.get(label, [])) for row in labels_by_row for label in row),
-                    default=1)
-    card_h = _card_height(max_lines)
+    # Each row's own height is set by whichever of its two queues has more
+    # ranges that day — so the two cards side by side still line up — but a
+    # quiet row no longer pays for a busy row's extra lines.
+    row_heights = [_card_height(max(len(schedule.get(label, [])) for label in labels))
+                   for labels in labels_by_row]
 
-    height = CARDS_TOP + len(labels_by_row) * card_h + (len(labels_by_row) - 1) * ROW_GAP + MARGIN
+    height = CARDS_TOP + sum(row_heights) + (len(labels_by_row) - 1) * ROW_GAP + MARGIN
     img = Image.new("RGB", (WIDTH, height), WHITE)
     d = ImageDraw.Draw(img)
 
@@ -176,11 +176,11 @@ def render(schedule: dict, date: str) -> Image.Image:
     _centre(d, 0, WIDTH, SUBTITLE_Y, f"Інформація на {date}", subtitle_font, SUBTITLE_COLOUR)
 
     y = CARDS_TOP
-    for labels in labels_by_row:
+    for labels, row_h in zip(labels_by_row, row_heights):
         for label, x in zip(labels, col_x):
-            _draw_card(img, d, x, y, col_w, card_h, label, schedule.get(label, []),
+            _draw_card(img, d, x, y, col_w, row_h, label, schedule.get(label, []),
                       time_font, badge_font)
-        y += card_h + ROW_GAP
+        y += row_h + ROW_GAP
 
     return img
 
